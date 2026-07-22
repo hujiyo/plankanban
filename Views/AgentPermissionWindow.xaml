@@ -1,0 +1,60 @@
+<Window x:Class="PlanKanban.Views.AgentPermissionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Plan Kanban · Agent 请求权限"
+        Width="420"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource PanelBackground}"
+        WindowStyle="SingleBorderWindow"
+        ShowInTaskbar="True"
+        Topmost="True"
+        FontFamily="Segoe UI Variable, Segoe UI, Microsoft YaHei UI">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 图标 -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Width="40" Height="40" CornerRadius="20" Background="{DynamicResource AccentBrush}" VerticalAlignment="Center">
+                <TextBlock Text="A" Foreground="White" FontSize="22" FontWeight="Bold"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Grid.Column="1" Text="本地 Agent 请求操作你的看板"
+                       FontWeight="SemiBold" FontSize="14"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       VerticalAlignment="Center" Margin="12,0,0,0"/>
+        </Grid>
+
+        <Border Grid.Row="1" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource TriggerBarBrush}" Opacity="0.6"
+                Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock x:Name="OpLine" FontSize="13" Margin="0,0,0,4"
+                           Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold"/>
+                <TextBlock x:Name="OriginLine" FontSize="12" Opacity="0.7"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </StackPanel>
+        </Border>
+
+        <TextBlock Grid.Row="2" x:Name="DescLine" Margin="0,0,0,16" FontSize="13"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Content="仅此一次允许" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Margin="0,0,8,0" Click="AllowOnce_Click" IsDefault="True"/>
+            <Button Content="本次会话允许" Style="{DynamicResource GhostButtonStyle}" Padding="16,6" Margin="0,0,8,0" Click="AllowSession_Click"/>
+            <Button Content="拒绝" Style="{DynamicResource GhostButtonStyle}" Padding="16,6" Click="Deny_Click" IsCancel="True"/>
+        </StackPanel>
+    </Grid>
+</Window>

@@ -17,4 +17,6 @@ public sealed class AppSettings
     public bool AutoStart { get; set; } = false;
     public bool RequireClickToExpand { get; set; } = false;   // 防误触：边缘悬停仅高亮，需点击才呼出
     public string? ScreenDeviceName { get; set; }    // null 表示跟随鼠标所在屏幕
+    /// <summary>是否已把 plankanban 加入用户 PATH（与 AutoStart 同级）。</summary>
+    public bool AddToPath { get; set; } = false;
 }

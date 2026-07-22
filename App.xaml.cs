@@ -15,6 +15,9 @@ namespace PlanKanban;
 
 public partial class App : Application
 {
+    [DllImport("kernel32.dll")]
+    private static extern bool FreeConsole();
+
     private static readonly Mutex SingleMutex = new(false, "Global\\PlanKanban_SingleInstance_Mutex");
 
     private JsonDataStore _store = null!;
@@ -26,6 +29,8 @@ public partial class App : Application
     private EdgeDetector _edge = null!;
     private Forms.NotifyIcon? _tray;
     private bool _exiting;
+    private AgentIpcServer? _ipc;
+    private PermissionPolicy _perms = null!;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -42,6 +47,22 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += (_, args) =>
             Views.MainWindow.Log("UNHANDLED Task: " + args.Exception);
 
+        // CLI 模式：当带参数启动时，仅作 IPC 客户端把命令转发给 GUI，然后退出，
+        // 不加载任何 UI。这样 `plankanban add "xxx"` 即可在终端调用。
+        // 注意：必须用 Environment.Exit 立即终止进程，不能 Shutdown ——
+        //  Shutdown 会走 WPF 优雅退出，Dispatcher/线程池/HttpListener 等后台
+        //  对象未必立刻退出，导致 PowerShell 等父控制台命令无法返回提示符。
+        if (e.Args.Length > 0 && IsCliArg(e.Args[0]))
+        {
+            var code = AgentCliClient.Run(e.Args);
+            System.Environment.Exit(code);
+        }
+
+        // Console 子系统进程（GUI 模式）：FreeConsole 立即销毁控制台窗口（无闪烁）。
+        // 从终端（PowerShell/cmd）启动时子进程附着在父控制台上，FreeConsole 仅分离子进程，
+        // 父终端不受影响。
+        FreeConsole();
+
         if (!SingleMutex.WaitOne(0, false))
         {
             Shutdown();
@@ -53,6 +74,7 @@ public partial class App : Application
         foreach (var g in _data.Goals) g.IsEditing = false;
         _saver = new DebouncedSaver(_store);
 
+        _perms = new PermissionPolicy();
         _vm = new MainViewModel(_data, _saver);
 
         // 开机自启路径自愈：设置已开启但注册表记录的旧路径已失效（exe 被移动），
@@ -103,6 +125,36 @@ public partial class App : Application
 
         ThemeTracker.Start(() => Dispatcher.Invoke(ApplyTheme));
         BuildTray();
+
+        // 启动本地 Agent IPC 服务端（命名管道），供 plankanban CLI 转发命令。
+        // 即使用户没勾选"开启 Agent 接入"，服务端也启动；弹窗权限才是用户唯一的"开关"。
+        try
+        {
+            _ipc = new AgentIpcServer(_vm, Dispatcher, _perms);
+            _ipc.Start();
+            Views.MainWindow.Log("AgentIpcServer started at " + _ipc.BaseUrl);
+        }
+        catch (Exception ex) { Views.MainWindow.Log("AgentIpcServer start failed: " + ex.Message); }
+
+        // PATH 自愈：若已勾选加入 PATH 但 shim 里的 exe 路径已失效，更新。
+        try
+        {
+            if (_data.Settings.AddToPath) PathService.SelfHeal();
+        }
+        catch (Exception ex) { Views.MainWindow.Log("PathService.SelfHeal failed: " + ex.Message); }
+    }
+
+    // CLI 模式判定：第一个参数是非命令词时不算 CLI（避免误吞 GUI 异常启动逻辑）
+    private static bool IsCliArg(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return false;
+        if (s.StartsWith("-")) return true; // --help / -h / --version / --install-cli 等
+        var cliOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "list","ls","add","append","insert","prepend","add-top",
+            "done","undone","toggle","pin","top","edit","rename","delete","rm"
+        };
+        return cliOps.Contains(s);
     }
 
     private void OnHotKey() => Dispatcher.Invoke(() => _main.Toggle());
@@ -201,6 +253,7 @@ public partial class App : Application
         try { _saver.Flush(); } catch { }
         try { _edge?.Dispose(); } catch { }
         try { _hotKey?.Dispose(); } catch { }
+        try { _ipc?.Dispose(); } catch { }
         try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; } } catch { }
         try { ThemeTracker.Stop(); } catch { }
         if (quit)

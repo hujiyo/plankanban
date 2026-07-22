@@ -72,10 +72,6 @@
                         </Border>
                         <TextBlock Text="Plan Kanban" FontWeight="SemiBold" FontSize="14"
                                    VerticalAlignment="Center" Margin="0,0,2,0"/>
-                        <TextBlock Text="·" VerticalAlignment="Center" Margin="6,0,6,0"
-                                   Foreground="{DynamicResource TextTertiaryBrush}"/>
-                        <TextBlock Text="极简看板" FontSize="11" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextTertiaryBrush}"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,8,0" VerticalAlignment="Center">
                         <Button x:Name="CollapseBtn" Style="{StaticResource IconButtonStyle}" ToolTip="收起"

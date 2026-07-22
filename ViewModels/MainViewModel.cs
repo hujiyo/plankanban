@@ -213,4 +213,95 @@ public sealed class MainViewModel : ViewModelBase
             if (i >= 0 && i < Goals.Count - 1) { Goals.Move(i, i + 1); ScheduleSave(); }
         }
     });
+
+    // ===== IPC（本地 Agent 接入）=====
+    // 这些方法只在 UI 线程被调用（由 AgentIpcServer 经 Dispatcher.Invoke 转过来），
+    // 因此可安全操作 ObservableCollection。返回 IpcResponse 给 CLI。
+
+    public IpcResponse IpcList()
+    {
+        var list = Goals.Select(g => new GoalView
+        {
+            Id = g.Id.ToString("N"),
+            Title = g.Title,
+            IsDone = g.IsDone,
+            IsCurrent = g.IsCurrent,
+            Tag = string.IsNullOrEmpty(g.Tag) ? null : g.Tag,
+            Note = string.IsNullOrEmpty(g.Note) ? null : g.Note,
+            DueDate = g.DueDate
+        }).ToList();
+        return IpcResponse.OkResult(list);
+    }
+
+    private GoalItem? FindById(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        if (Guid.TryParse(id, out var guid))
+            return Goals.FirstOrDefault(g => g.Id == guid);
+        // 允许短 id（前 8 位）
+        return Goals.FirstOrDefault(g => g.Id.ToString("N").StartsWith(id, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public IpcResponse IpcAdd(string? title, bool insertTop)
+    {
+        var t = title?.Trim();
+        if (string.IsNullOrEmpty(t)) return IpcResponse.Fail("title required");
+        var g = new GoalItem { Title = t };
+        g.PropertyChanged += OnGoalChanged;
+        if (insertTop) Goals.Insert(0, g);
+        else Goals.Add(g);
+        ScheduleSave();
+        return IpcResponse.OkResult(new { id = g.Id.ToString("N"), title = g.Title });
+    }
+
+    public IpcResponse IpcSetDone(string? id, bool done)
+    {
+        var g = FindById(id);
+        if (g == null) return IpcResponse.Fail("id not found");
+        g.IsDone = done;
+        ScheduleSave();
+        return IpcResponse.OkResult(new { id = g.Id.ToString("N"), done = g.IsDone });
+    }
+
+    public IpcResponse IpcToggleDone(string? id)
+    {
+        var g = FindById(id);
+        if (g == null) return IpcResponse.Fail("id not found");
+        g.IsDone = !g.IsDone;
+        ScheduleSave();
+        return IpcResponse.OkResult(new { id = g.Id.ToString("N"), done = g.IsDone });
+    }
+
+    public IpcResponse IpcPin(string? id)
+    {
+        var g = FindById(id);
+        if (g == null) return IpcResponse.Fail("id not found");
+        int i = Goals.IndexOf(g);
+        if (i > 0) Goals.Move(i, 0);
+        ScheduleSave();
+        return IpcResponse.OkResult(new { id = g.Id.ToString("N") });
+    }
+
+    public IpcResponse IpcEdit(string? id, string? title)
+    {
+        var g = FindById(id);
+        if (g == null) return IpcResponse.Fail("id not found");
+        var t = title?.Trim();
+        if (string.IsNullOrEmpty(t)) return IpcResponse.Fail("title required");
+        g.Title = t;
+        ScheduleSave();
+        return IpcResponse.OkResult(new { id = g.Id.ToString("N"), title = g.Title });
+    }
+
+    public IpcResponse IpcDelete(string? id)
+    {
+        var g = FindById(id);
+        if (g == null) return IpcResponse.Fail("id not found");
+        g.PropertyChanged -= OnGoalChanged;
+        Goals.Remove(g);
+        History.Insert(0, g);
+        if (History.Count > 200) History.RemoveAt(History.Count - 1);
+        ScheduleSave();
+        return IpcResponse.OkResult(new { id = g.Id.ToString("N"), movedToHistory = true });
+    }
 }

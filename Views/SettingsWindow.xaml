@@ -63,6 +63,10 @@
             <CheckBox x:Name="AutoStartBox" Content="开机自启动" Margin="0,0,0,12"
                       Checked="AutoStartBox_Changed" Unchecked="AutoStartBox_Changed"/>
 
+            <CheckBox x:Name="AddToPathBox" Content="把 plankanban 加入 PATH（供终端 / AI Agent 调用）"
+                      Margin="0,0,0,12" Checked="AddToPathBox_Changed" Unchecked="AddToPathBox_Changed"
+                      ToolTip="勾选后在 PowerShell/CMD 等终端直接执行 plankanban --help 即可使用；AI Agent 可用 plankanban list/add/done 等命令协同管理目标，写操作会弹窗让你确认权限"/>
+
             <CheckBox x:Name="RequireClickBox" Content="开启防误触（边缘悬停仅高亮，需点击才呼出）"
                       Margin="0,0,0,16" ToolTip="勾选后鼠标贴边只显示触发条高亮，需要再点击一下才会展开看板；快捷键不受影响"/>
 

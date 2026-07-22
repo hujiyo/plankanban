@@ -43,6 +43,7 @@ public partial class SettingsWindow : Window
         _pendingHotKey = _settings.HotKey;
         HotKeyBox.Text = _pendingHotKey;
         AutoStartBox.IsChecked = AutoStartService.IsEnabled();
+        AddToPathBox.IsChecked = PathService.IsInstalled();
         RequireClickBox.IsChecked = _settings.RequireClickToExpand;
         BuildMonitorCombo();
         UpdateLabels();
@@ -118,6 +119,15 @@ public partial class SettingsWindow : Window
         _settings.AutoStart = enabled;
     }
 
+    private void AddToPathBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suspendEvents) return;
+        bool enabled = AddToPathBox.IsChecked == true;
+        if (enabled) PathService.Install();
+        else PathService.Uninstall();
+        _settings.AddToPath = enabled;
+    }
+
     private void Apply_Click(object sender, RoutedEventArgs e)
     {
         Commit();
@@ -148,5 +158,8 @@ public partial class SettingsWindow : Window
 
         if (!string.IsNullOrEmpty(_pendingHotKey))
             _settings.HotKey = _pendingHotKey;
+
+        // AddToPath 在勾选事件里已即时写入文件系统；这里只把状态固化到 settings。
+        _settings.AddToPath = AddToPathBox.IsChecked == true;
     }
 }
