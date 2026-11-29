@@ -8,7 +8,10 @@ public sealed class IpcRequest
     [JsonPropertyName("op")] public string Op { get; set; } = "";
     [JsonPropertyName("id")] public string? Id { get; set; }
     [JsonPropertyName("title")] public string? Title { get; set; }
+    /// <summary>调用方自报的来源名（展示用，可被冒充）。</summary>
     [JsonPropertyName("origin")] public string? Origin { get; set; }
+    /// <summary>命令行的真实父进程名（由命令行自己探测，服务端只用于日志与展示）。</summary>
+    [JsonPropertyName("caller")] public string? Caller { get; set; }
 }
 
 /// <summary>IPC 响应（一行 JSON，GUI → CLI）。</summary>
@@ -34,6 +37,7 @@ public sealed class GoalView
     [JsonPropertyName("tag")] public string? Tag { get; set; }
     [JsonPropertyName("note")] public string? Note { get; set; }
     [JsonPropertyName("dueDate")] public DateTime? DueDate { get; set; }
+    [JsonPropertyName("archivedAt")] public DateTime? ArchivedAt { get; set; }
 }
 
 /// <summary>权限裁决的结果。</summary>

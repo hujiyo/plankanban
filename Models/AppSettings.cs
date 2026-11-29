@@ -19,4 +19,7 @@ public sealed class AppSettings
     public string? ScreenDeviceName { get; set; }    // null 表示跟随鼠标所在屏幕
     /// <summary>是否已把 plankanban 加入用户 PATH（与 AutoStart 同级）。</summary>
     public bool AddToPath { get; set; } = false;
+
+    /// <summary>信任本机 AI：开启后命令行/AI 的写操作不再逐次弹窗，全部写入 audit.log。</summary>
+    public bool AllowLocalAi { get; set; } = false;
 }

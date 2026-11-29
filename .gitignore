@@ -24,3 +24,6 @@ desktop.ini
 
 # Single-file publish artifacts
 *.exe.manifest
+artifacts/
+candidate/
+

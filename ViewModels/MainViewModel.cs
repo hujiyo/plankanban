@@ -220,27 +220,32 @@ public sealed class MainViewModel : ViewModelBase
 
     public IpcResponse IpcList()
     {
-        var list = Goals.Select(g => new GoalView
-        {
-            Id = g.Id.ToString("N"),
-            Title = g.Title,
-            IsDone = g.IsDone,
-            IsCurrent = g.IsCurrent,
-            Tag = string.IsNullOrEmpty(g.Tag) ? null : g.Tag,
-            Note = string.IsNullOrEmpty(g.Note) ? null : g.Note,
-            DueDate = g.DueDate
-        }).ToList();
+        var list = Goals.Select(g => ToView(g)).ToList();
         return IpcResponse.OkResult(list);
     }
 
-    private GoalItem? FindById(string? id)
+    private static GoalView ToView(GoalItem g) => new()
     {
-        if (string.IsNullOrWhiteSpace(id)) return null;
-        if (Guid.TryParse(id, out var guid))
-            return Goals.FirstOrDefault(g => g.Id == guid);
-        // 允许短 id（前 8 位）
-        return Goals.FirstOrDefault(g => g.Id.ToString("N").StartsWith(id, StringComparison.OrdinalIgnoreCase));
+        Id = g.Id.ToString("N"),
+        Title = g.Title,
+        IsDone = g.IsDone,
+        IsCurrent = g.IsCurrent,
+        Tag = string.IsNullOrEmpty(g.Tag) ? null : g.Tag,
+        Note = string.IsNullOrEmpty(g.Note) ? null : g.Note,
+        DueDate = g.DueDate,
+        ArchivedAt = g.ArchivedAt,
+    };
+
+    private static bool Matches(GoalItem g, string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return false;
+        var key = id.Trim();
+        if (Guid.TryParse(key, out var guid)) return g.Id == guid;
+        // 允许短 id（前 8 位前缀）
+        return g.Id.ToString("N").StartsWith(key, StringComparison.OrdinalIgnoreCase);
     }
+
+    private GoalItem? FindById(string? id) => Goals.FirstOrDefault(g => Matches(g, id));
 
     public IpcResponse IpcAdd(string? title, bool insertTop)
     {
@@ -303,5 +308,70 @@ public sealed class MainViewModel : ViewModelBase
         if (History.Count > 200) History.RemoveAt(History.Count - 1);
         ScheduleSave();
         return IpcResponse.OkResult(new { id = g.Id.ToString("N"), movedToHistory = true });
+    }
+
+    // ---- 与界面“归档 / 历史 / 恢复”对齐的 IPC 动作 ----
+
+    public IpcResponse IpcHistory() => IpcResponse.OkResult(History.Select(ToView).ToList());
+
+    public IpcResponse IpcArchiveList() => IpcResponse.OkResult(Archive.Select(ToView).ToList());
+
+    public IpcResponse IpcArchiveCompleted()
+    {
+        var done = Goals.Where(x => x.IsDone).ToList();
+        foreach (var d in done)
+        {
+            d.PropertyChanged -= OnGoalChanged;
+            Goals.Remove(d);
+            d.ArchivedAt = DateTime.UtcNow;
+            Archive.Insert(0, d);
+            if (Archive.Count > 1000) Archive.RemoveAt(Archive.Count - 1);
+        }
+        ScheduleSave();
+        return IpcResponse.OkResult(new { archived = done.Count });
+    }
+
+    public IpcResponse IpcRestore(string? id)
+    {
+        var fromHistory = History.FirstOrDefault(g => Matches(g, id));
+        if (fromHistory != null)
+        {
+            History.Remove(fromHistory);
+            fromHistory.IsDone = false;
+            fromHistory.PropertyChanged += OnGoalChanged;
+            Goals.Add(fromHistory);
+            ScheduleSave();
+            return IpcResponse.OkResult(new { id = fromHistory.Id.ToString("N"), from = "history" });
+        }
+
+        var fromArchive = Archive.FirstOrDefault(g => Matches(g, id));
+        if (fromArchive != null)
+        {
+            Archive.Remove(fromArchive);
+            fromArchive.ArchivedAt = null;
+            fromArchive.IsDone = false;
+            fromArchive.PropertyChanged += OnGoalChanged;
+            Goals.Add(fromArchive);
+            ScheduleSave();
+            return IpcResponse.OkResult(new { id = fromArchive.Id.ToString("N"), from = "archive" });
+        }
+
+        return IpcResponse.Fail("id not found in history/archive");
+    }
+
+    public IpcResponse IpcClearHistory()
+    {
+        var n = History.Count;
+        History.Clear();
+        ScheduleSave();
+        return IpcResponse.OkResult(new { cleared = n });
+    }
+
+    public IpcResponse IpcClearArchive()
+    {
+        var n = Archive.Count;
+        Archive.Clear();
+        ScheduleSave();
+        return IpcResponse.OkResult(new { cleared = n });
     }
 }

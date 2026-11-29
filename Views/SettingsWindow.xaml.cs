@@ -43,7 +43,8 @@ public partial class SettingsWindow : Window
         _pendingHotKey = _settings.HotKey;
         HotKeyBox.Text = _pendingHotKey;
         AutoStartBox.IsChecked = AutoStartService.IsEnabled();
-        AddToPathBox.IsChecked = PathService.IsInstalled();
+        AddToPathBox.IsChecked = CliInstaller.IsInstalled();
+        AllowLocalAiBox.IsChecked = _settings.AllowLocalAi;
         RequireClickBox.IsChecked = _settings.RequireClickToExpand;
         BuildMonitorCombo();
         UpdateLabels();
@@ -123,10 +124,24 @@ public partial class SettingsWindow : Window
     {
         if (_suspendEvents) return;
         bool enabled = AddToPathBox.IsChecked == true;
-        if (enabled) PathService.Install();
-        else PathService.Uninstall();
-        _settings.AddToPath = enabled;
+        try
+        {
+            if (enabled) CliInstaller.Install();
+            else CliInstaller.Uninstall();
+            _settings.AddToPath = enabled;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "生成命令行工具失败：" + ex.Message, "Plan Kanban",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            _suspendEvents = true;
+            AddToPathBox.IsChecked = !enabled;
+            _suspendEvents = false;
+            _settings.AddToPath = !enabled;
+        }
     }
+
+    private void OpenAuditLog_Click(object sender, RoutedEventArgs e) => AuditLogger.Open();
 
     private void Apply_Click(object sender, RoutedEventArgs e)
     {
@@ -161,5 +176,6 @@ public partial class SettingsWindow : Window
 
         // AddToPath 在勾选事件里已即时写入文件系统；这里只把状态固化到 settings。
         _settings.AddToPath = AddToPathBox.IsChecked == true;
+        _settings.AllowLocalAi = AllowLocalAiBox.IsChecked == true;
     }
 }

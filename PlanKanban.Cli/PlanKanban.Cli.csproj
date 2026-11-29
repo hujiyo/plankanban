@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>plankanban</AssemblyName>
+    <RootNamespace>PlanKanban.Cli</RootNamespace>
+    <Version>1.1.0</Version>
+    <Company>PlanKanban</Company>
+    <Product>Plan Kanban CLI</Product>
+    <Description>Plan Kanban 命令行辅助工具（由主程序在设置里生成）</Description>
+
+    <!-- 自包含单文件：生成后内嵌进主 exe，解压即用，不依赖本机 .NET -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EventSourceSupport>false</EventSourceSupport>
+    <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+    <MetricsSupport>false</MetricsSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 与服务端共用同一份 IPC DTO，避免两边字段漂移 -->
+    <Compile Include="..\Models\AgentIpc.cs" Link="Shared\AgentIpc.cs" />
+  </ItemGroup>
+
+</Project>
+

@@ -15,9 +15,6 @@ namespace PlanKanban;
 
 public partial class App : Application
 {
-    [DllImport("kernel32.dll")]
-    private static extern bool FreeConsole();
-
     private static readonly Mutex SingleMutex = new(false, "Global\\PlanKanban_SingleInstance_Mutex");
 
     private JsonDataStore _store = null!;
@@ -47,21 +44,24 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += (_, args) =>
             Views.MainWindow.Log("UNHANDLED Task: " + args.Exception);
 
-        // CLI 模式：当带参数启动时，仅作 IPC 客户端把命令转发给 GUI，然后退出，
-        // 不加载任何 UI。这样 `plankanban add "xxx"` 即可在终端调用。
-        // 注意：必须用 Environment.Exit 立即终止进程，不能 Shutdown ——
-        //  Shutdown 会走 WPF 优雅退出，Dispatcher/线程池/HttpListener 等后台
-        //  对象未必立刻退出，导致 PowerShell 等父控制台命令无法返回提示符。
-        if (e.Args.Length > 0 && IsCliArg(e.Args[0]))
+        // 无 UI 安装模式：`PlanKanban.exe --setup-cli` 只解压命令行工具、写 PATH 和 install.json，
+        // 不开界面也不改数据。正常用法是 设置 → 勾选“生成命令行工具 plankanban”。
+        if (e.Args.Length > 0 && e.Args[0].Equals("--setup-cli", StringComparison.OrdinalIgnoreCase))
         {
-            var code = AgentCliClient.Run(e.Args);
-            System.Environment.Exit(code);
+            int code;
+            try
+            {
+                CliInstaller.Install();
+                Views.MainWindow.Log("CLI setup done: " + CliInstaller.CliRoot);
+                code = 0;
+            }
+            catch (Exception ex)
+            {
+                Views.MainWindow.Log("CLI setup failed: " + ex);
+                code = 1;
+            }
+            Environment.Exit(code);
         }
-
-        // Console 子系统进程（GUI 模式）：FreeConsole 立即销毁控制台窗口（无闪烁）。
-        // 从终端（PowerShell/cmd）启动时子进程附着在父控制台上，FreeConsole 仅分离子进程，
-        // 父终端不受影响。
-        FreeConsole();
 
         if (!SingleMutex.WaitOne(0, false))
         {
@@ -130,31 +130,18 @@ public partial class App : Application
         // 即使用户没勾选"开启 Agent 接入"，服务端也启动；弹窗权限才是用户唯一的"开关"。
         try
         {
-            _ipc = new AgentIpcServer(_vm, Dispatcher, _perms);
+            _ipc = new AgentIpcServer(_vm, Dispatcher, _perms, _data.Settings);
             _ipc.Start();
             Views.MainWindow.Log("AgentIpcServer started at " + _ipc.BaseUrl);
         }
         catch (Exception ex) { Views.MainWindow.Log("AgentIpcServer start failed: " + ex.Message); }
 
-        // PATH 自愈：若已勾选加入 PATH 但 shim 里的 exe 路径已失效，更新。
+        // 命令行工具自愈：设置里勾着就确保解压文件、PATH、install.json 都是最新的。
         try
         {
-            if (_data.Settings.AddToPath) PathService.SelfHeal();
+            if (_data.Settings.AddToPath) CliInstaller.SelfHeal();
         }
-        catch (Exception ex) { Views.MainWindow.Log("PathService.SelfHeal failed: " + ex.Message); }
-    }
-
-    // CLI 模式判定：第一个参数是非命令词时不算 CLI（避免误吞 GUI 异常启动逻辑）
-    private static bool IsCliArg(string s)
-    {
-        if (string.IsNullOrEmpty(s)) return false;
-        if (s.StartsWith("-")) return true; // --help / -h / --version / --install-cli 等
-        var cliOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "list","ls","add","append","insert","prepend","add-top",
-            "done","undone","toggle","pin","top","edit","rename","delete","rm"
-        };
-        return cliOps.Contains(s);
+        catch (Exception ex) { Views.MainWindow.Log("CliInstaller.SelfHeal failed: " + ex.Message); }
     }
 
     private void OnHotKey() => Dispatcher.Invoke(() => _main.Toggle());

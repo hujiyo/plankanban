@@ -4,26 +4,31 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
-using System.Windows;
 using System.Windows.Threading;
 using PlanKanban.Models;
+using PlanKanban.Services;
 using PlanKanban.ViewModels;
 using PlanKanban.Views;
 
 namespace PlanKanban.Services;
 
-/// <summary>本地 HTTP IPC 服务端：监听 127.0.0.1:<port>/agent，
-/// 把请求调度到 UI 线程的 MainViewModel 上。所有写操作默认弹窗确认。
-/// 端口 + token 写入 %AppData%\PlanKanban\ipc.json 供 CLI 读取。</summary>
+/// <summary>
+/// 本地 HTTP IPC 服务端：监听 127.0.0.1:&lt;随机端口&gt;/agent，
+/// 把命令调度到 UI 线程的 MainViewModel 上执行。所有数据读写都发生在主程序里，
+/// 命令行只是客户端，因此不存在两个进程同时写 data.json 的问题。
+/// 端口 + token + 进程信息写入 %AppData%\PlanKanban\ipc.json 供命令行读取。
+/// </summary>
 public sealed class AgentIpcServer : IDisposable
 {
     private readonly MainViewModel _vm;
     private readonly Dispatcher _dispatcher;
     private readonly PermissionPolicy _perms;
+    private readonly AppSettings _settings;
     private readonly object _permLock = new();
     private HttpListener? _listener;
     private CancellationTokenSource _cts = new();
     private Thread? _thread;
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -34,11 +39,12 @@ public sealed class AgentIpcServer : IDisposable
     public string BaseUrl { get; private set; } = "";
     public string Token { get; private set; } = "";
 
-    public AgentIpcServer(MainViewModel vm, Dispatcher dispatcher, PermissionPolicy perms)
+    public AgentIpcServer(MainViewModel vm, Dispatcher dispatcher, PermissionPolicy perms, AppSettings settings)
     {
         _vm = vm;
         _dispatcher = dispatcher;
         _perms = perms;
+        _settings = settings;
     }
 
     public void Start()
@@ -77,8 +83,20 @@ public sealed class AgentIpcServer : IDisposable
         {
             var dir = Path.GetDirectoryName(IpcFilePath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            var doc = new { port, token = Token, baseUrl = BaseUrl };
-            File.WriteAllText(IpcFilePath, JsonSerializer.Serialize(doc));
+            var uiVersion = typeof(AgentIpcServer).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+            var doc = new
+            {
+                port,
+                token = Token,
+                baseUrl = BaseUrl,
+                pid = Environment.ProcessId,
+                uiVersion,
+                startedAt = DateTime.Now,
+            };
+            var tmp = IpcFilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(doc));
+            if (File.Exists(IpcFilePath)) File.Delete(IpcFilePath);
+            File.Move(tmp, IpcFilePath);
         }
         catch (Exception ex) { Views.MainWindow.Log("AgentIpcServer.WriteIpcFile failed: " + ex.Message); }
     }
@@ -168,40 +186,68 @@ public sealed class AgentIpcServer : IDisposable
         var op = (req.Op ?? "").Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(op)) return IpcResponse.Fail("missing op");
 
-        if (op == "list" || op == "ls")
-            return RunOnUi(() => _vm.IpcList());
-
-        var perm = CheckPermission(req, op);
-        if (perm == PermissionDecision.Deny) return IpcResponse.Deny();
-
-        return op switch
+        // 读操作不弹窗、不记写日志
+        switch (op)
         {
-            "add" or "append"                       => RunOnUi(() => _vm.IpcAdd(req.Title, insertTop: false)),
-            "insert" or "prepend" or "add-top"      => RunOnUi(() => _vm.IpcAdd(req.Title, insertTop: true)),
-            "done"                                  => RunOnUi(() => _vm.IpcSetDone(req.Id, done: true)),
-            "undone"                                => RunOnUi(() => _vm.IpcSetDone(req.Id, done: false)),
-            "toggle"                                => RunOnUi(() => _vm.IpcToggleDone(req.Id)),
-            "pin" or "top"                          => RunOnUi(() => _vm.IpcPin(req.Id)),
-            "edit" or "rename"                      => RunOnUi(() => _vm.IpcEdit(req.Id, req.Title)),
-            "delete" or "rm"                        => RunOnUi(() => _vm.IpcDelete(req.Id)),
-            _ => IpcResponse.Fail("unknown op: " + op)
+            case "list":
+            case "ls":
+                return RunOnUi(() => _vm.IpcList());
+            case "history":
+                return RunOnUi(() => _vm.IpcHistory());
+            case "archive-list":
+                return RunOnUi(() => _vm.IpcArchiveList());
+        }
+
+        var (perm, mode) = CheckPermission(req, op);
+        if (perm == PermissionDecision.Deny)
+        {
+            AuditLogger.Write(op, req.Origin, req.Caller, Describe(req, op) + $" mode={mode}", "denied");
+            return IpcResponse.Deny();
+        }
+
+        var resp = op switch
+        {
+            "add" or "append"                  => RunOnUi(() => _vm.IpcAdd(req.Title, insertTop: false)),
+            "insert" or "prepend" or "add-top" => RunOnUi(() => _vm.IpcAdd(req.Title, insertTop: true)),
+            "done"                             => RunOnUi(() => _vm.IpcSetDone(req.Id, done: true)),
+            "undone"                           => RunOnUi(() => _vm.IpcSetDone(req.Id, done: false)),
+            "toggle"                           => RunOnUi(() => _vm.IpcToggleDone(req.Id)),
+            "pin" or "top"                     => RunOnUi(() => _vm.IpcPin(req.Id)),
+            "edit" or "rename"                 => RunOnUi(() => _vm.IpcEdit(req.Id, req.Title)),
+            "delete" or "rm"                   => RunOnUi(() => _vm.IpcDelete(req.Id)),
+            "archive" or "clear-done"          => RunOnUi(() => _vm.IpcArchiveCompleted()),
+            "restore"                          => RunOnUi(() => _vm.IpcRestore(req.Id)),
+            "clear-history"                    => RunOnUi(() => _vm.IpcClearHistory()),
+            "clear-archive"                    => RunOnUi(() => _vm.IpcClearArchive()),
+            _                                  => IpcResponse.Fail("unknown op: " + op)
         };
+
+        var result = resp.Ok ? "ok" : (resp.Denied ? "denied" : "fail");
+        AuditLogger.Write(op, req.Origin, req.Caller, Describe(req, op) + $" mode={mode}", result + (resp.Error is { } e ? ":" + e : ""));
+        return resp;
     }
 
-    private PermissionDecision CheckPermission(IpcRequest req, string op)
+    private (PermissionDecision Decision, string Mode) CheckPermission(IpcRequest req, string op)
     {
         var origin = string.IsNullOrWhiteSpace(req.Origin) ? "unknown" : req.Origin.Trim();
-        if (_perms.IsAllowed(origin, op)) return PermissionDecision.AllowSession;
+
+        // 用户在设置里打开了“信任本机 AI”：不弹窗，全部写日志
+        if (_settings.AllowLocalAi)
+            return (PermissionDecision.AllowSession, "auto");
+
+        if (_perms.IsAllowed(origin, op))
+            return (PermissionDecision.AllowSession, "session");
 
         lock (_permLock)
         {
-            if (_perms.IsAllowed(origin, op)) return PermissionDecision.AllowSession;
+            if (_perms.IsAllowed(origin, op)) return (PermissionDecision.AllowSession, "session");
 
             var decision = _dispatcher.Invoke(() =>
             {
                 var win = new AgentPermissionWindow
                 {
                     Origin = origin,
+                    Caller = req.Caller ?? "",
                     Op = op,
                     Description = Describe(req, op),
                 };
@@ -210,21 +256,25 @@ public sealed class AgentIpcServer : IDisposable
                     _perms.Grant(origin, op);
                 return win.Decision;
             });
-            return decision;
+            return (decision, "popup");
         }
     }
 
-    private static string Describe(IpcRequest req, string op) => op switch
+    internal static string Describe(IpcRequest req, string op) => op switch
     {
-        "add" or "append"  => $"新增目标：{req.Title ?? ""}",
+        "add" or "append"                  => $"新增目标：{req.Title ?? ""}",
         "insert" or "prepend" or "add-top" => $"插入目标到顶部：{req.Title ?? ""}",
-        "done"   => $"标记完成：{req.Id ?? ""}",
-        "undone" => $"取消完成：{req.Id ?? ""}",
-        "toggle" => $"切换完成状态：{req.Id ?? ""}",
-        "pin" or "top" => $"置顶：{req.Id ?? ""}",
-        "edit" or "rename" => $"修改标题 #{req.Id ?? ""} → {req.Title ?? ""}",
-        "delete" or "rm" => $"删除目标 #{req.Id ?? ""}",
-        _ => op
+        "done"                             => $"标记完成：{req.Id ?? ""}",
+        "undone"                           => $"取消完成：{req.Id ?? ""}",
+        "toggle"                           => $"切换完成状态：{req.Id ?? ""}",
+        "pin" or "top"                     => $"置顶：{req.Id ?? ""}",
+        "edit" or "rename"                 => $"修改标题 #{req.Id ?? ""} → {req.Title ?? ""}",
+        "delete" or "rm"                   => $"删除目标 #{req.Id ?? ""}",
+        "archive" or "clear-done"          => "归档所有已完成目标",
+        "restore"                          => $"恢复目标 #{req.Id ?? ""}",
+        "clear-history"                    => "清空历史",
+        "clear-archive"                    => "清空归档",
+        _                                  => op
     };
 
     private IpcResponse RunOnUi(Func<IpcResponse> fn)
@@ -234,7 +284,7 @@ public sealed class AgentIpcServer : IDisposable
     }
 }
 
-/// <summary>找一个空闲 TCP 端口（绑定后立即释放给 HttpListener 用，会很少冲突）。</summary>
+/// <summary>找一个空闲 TCP 端口（绑定后立即释放给 HttpListener 用，冲突概率很低）。</summary>
 internal static class TcpPortLease
 {
     public static int LeaseFreePort()
