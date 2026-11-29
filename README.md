@@ -280,3 +280,15 @@ JSON 全部走源生成（`CliJsonContext`），因为 Native AOT 下反射式 `
 - **热键是系统级的**：注册后其它程序收不到该组合键，选 `Ctrl+Tab` 之类常见组合要谨慎。
 - **IPC 是本机信任模型**：token 同机同用户可读，来源名可自报；真实父进程名只用于日志，不是强身份认证。默认有权限弹窗兜底，打开"信任本机 AI"后由日志追溯。
 - **拖拽排序**：以"↑/↓"按钮代替。
+
+---
+
+## 十、许可证
+
+本项目采用 [Apache License 2.0](LICENSE)，Copyright 2026 hzy。
+
+---
+
+## 十一、给 AI Agent 的说明
+
+仓库根目录的 [AGENTS.md](AGENTS.md) 用几句话告诉本机 AI：先执行 `plankanban schema` 自学，再通过命令行操作看板，不要直接改 `data.json`。
