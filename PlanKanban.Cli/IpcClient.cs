@@ -49,7 +49,9 @@ internal static class IpcClient
                 catch (Exception ex)
                 {
                     lastError = ex.Message;
-                    if (!IsGuiAlive(cfg)) TryDelete(IpcFile);
+                    // 配置过期（记录的进程已不存在）时清理；删除前复核 pid，
+                    // 避免新实例刚覆盖了 ipc.json 却被按旧内容误删
+                    if (!IsGuiAlive(cfg)) TryDeleteIfSamePid(cfg.Pid);
                 }
             }
 
@@ -130,8 +132,14 @@ internal static class IpcClient
         catch { return false; }
     }
 
-    private static void TryDelete(string path)
+    private static void TryDeleteIfSamePid(int stalePid)
     {
-        try { File.Delete(path); } catch { }
+        try
+        {
+            if (!File.Exists(IpcFile)) return;
+            var current = JsonSerializer.Deserialize(File.ReadAllText(IpcFile), CliJsonContext.Default.IpcCfg);
+            if (current != null && current.Pid == stalePid) File.Delete(IpcFile);
+        }
+        catch { }
     }
 }
